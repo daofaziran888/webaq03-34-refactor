@@ -418,113 +418,73 @@ export function checkWasteOverflow(): CrossFlowCheck[] {
 // 统一检查入口
 // =====================================================
 
+/**
+ * 检查定义注册表：单项检查与全部检查共用同一份定义和同一个执行入口，
+ * 不再各写一遍模块分支，避免同一项办理暴露两条重复待办。
+ */
+interface CheckDefinition {
+  module: string
+  label: string
+  run: () => CrossFlowCheck[]
+}
+
+const CHECK_REGISTRY: CheckDefinition[] = [
+  { module: 'sample', label: '检查样品-项目-分析关联', run: checkSampleAssociation },
+  { module: 'curve', label: '检查标准曲线系数', run: checkCurveCoefficient },
+  { module: 'qc', label: '检查质控样偏离', run: checkQcDeviation },
+  { module: 'parallel', label: '检查平行样偏差', run: checkParallelDeviation },
+  { module: 'reagent', label: '检查试剂有效期', run: checkReagentExpiry },
+  { module: 'blank', label: '检查空白实验空白值', run: checkBlankExceedance },
+  { module: 'solution', label: '检查标准溶液浓度有效期', run: checkSolutionExpiry },
+  { module: 'room', label: '检查温湿度异常', run: checkRoomAbnormal },
+  { module: 'instrument', label: '检查仪器检定状态', run: checkInstrumentCalibration },
+  { module: 'waste', label: '检查废液累积量', run: checkWasteOverflow },
+]
+
+function summarize(checks: CrossFlowCheck[]): Pick<CrossFlowResult, 'moduleSummary' | 'hasFailed'> {
+  const moduleSummary: Record<string, { total: number; failed: number }> = {}
+  for (const c of checks) {
+    const key = c.triggerModule
+    if (!moduleSummary[key]) moduleSummary[key] = { total: 0, failed: 0 }
+    moduleSummary[key].total++
+    if (!c.ok) moduleSummary[key].failed++
+  }
+  return { moduleSummary, hasFailed: checks.some((c) => !c.ok) }
+}
+
+/**
+ * 统一执行入口：
+ * - 不传 modules 或传空数组 = 执行全部检查；
+ * - 传入模块 key = 只执行对应单项检查。
+ * 阈值、正常结果、受影响记录的业务口径全部由各检查函数自身决定，这里不做改写。
+ */
+export function runChecks(modules: string[] = []): CrossFlowResult {
+  const scoped = modules.length ? CHECK_REGISTRY.filter((item) => modules.includes(item.module)) : CHECK_REGISTRY
+  const checks = scoped.flatMap((item) => item.run())
+  return { checks, ...summarize(checks) }
+}
+
 /** 执行全部跨模块数据流检查 */
 export function runAllChecks(): CrossFlowResult {
-  const allChecks: CrossFlowCheck[] = [
-    ...checkSampleAssociation(),
-    ...checkCurveCoefficient(),
-    ...checkQcDeviation(),
-    ...checkParallelDeviation(),
-    ...checkReagentExpiry(),
-    ...checkBlankExceedance(),
-    ...checkSolutionExpiry(),
-    ...checkRoomAbnormal(),
-    ...checkInstrumentCalibration(),
-    ...checkWasteOverflow(),
-  ]
-
-  const moduleSummary: Record<string, { total: number; failed: number }> = {}
-  for (const c of allChecks) {
-    const key = c.triggerModule
-    if (!moduleSummary[key]) moduleSummary[key] = { total: 0, failed: 0 }
-    moduleSummary[key].total++
-    if (!c.ok) moduleSummary[key].failed++
-  }
-
-  return {
-    checks: allChecks,
-    moduleSummary,
-    hasFailed: allChecks.some((c) => !c.ok),
-  }
+  return runChecks()
 }
 
-/** 获取所有可用跨模块动作列表 */
+/** 获取所有可用跨模块动作列表（单项检查按钮） */
 export function getCrossFlowActions(): CrossFlowAction[] {
-  return [
-    {
-      label: '检查样品-项目-分析关联',
-      execute: () => runSpecificChecks(['sample']),
-    },
-    {
-      label: '检查标准曲线系数',
-      execute: () => runSpecificChecks(['curve']),
-    },
-    {
-      label: '检查质控样偏离',
-      execute: () => runSpecificChecks(['qc']),
-    },
-    {
-      label: '检查平行样偏差',
-      execute: () => runSpecificChecks(['parallel']),
-    },
-    {
-      label: '检查试剂有效期',
-      execute: () => runSpecificChecks(['reagent']),
-    },
-    {
-      label: '检查空白实验空白值',
-      execute: () => runSpecificChecks(['blank']),
-    },
-    {
-      label: '检查标准溶液浓度有效期',
-      execute: () => runSpecificChecks(['solution']),
-    },
-    {
-      label: '检查温湿度异常',
-      execute: () => runSpecificChecks(['room']),
-    },
-    {
-      label: '检查仪器检定状态',
-      execute: () => runSpecificChecks(['instrument']),
-    },
-    {
-      label: '检查废液累积量',
-      execute: () => runSpecificChecks(['waste']),
-    },
-  ]
-}
-
-function runSpecificChecks(modules: string[]): CrossFlowResult {
-  const allChecks: CrossFlowCheck[] = []
-  if (modules.includes('sample')) allChecks.push(...checkSampleAssociation())
-  if (modules.includes('curve')) allChecks.push(...checkCurveCoefficient())
-  if (modules.includes('qc')) allChecks.push(...checkQcDeviation())
-  if (modules.includes('parallel')) allChecks.push(...checkParallelDeviation())
-  if (modules.includes('reagent')) allChecks.push(...checkReagentExpiry())
-  if (modules.includes('blank')) allChecks.push(...checkBlankExceedance())
-  if (modules.includes('solution')) allChecks.push(...checkSolutionExpiry())
-  if (modules.includes('room')) allChecks.push(...checkRoomAbnormal())
-  if (modules.includes('instrument')) allChecks.push(...checkInstrumentCalibration())
-  if (modules.includes('waste')) allChecks.push(...checkWasteOverflow())
-
-  const moduleSummary: Record<string, { total: number; failed: number }> = {}
-  for (const c of allChecks) {
-    const key = c.triggerModule
-    if (!moduleSummary[key]) moduleSummary[key] = { total: 0, failed: 0 }
-    moduleSummary[key].total++
-    if (!c.ok) moduleSummary[key].failed++
-  }
-
-  return {
-    checks: allChecks,
-    moduleSummary,
-    hasFailed: allChecks.some((c) => !c.ok),
-  }
+  return CHECK_REGISTRY.map((item) => ({
+    label: item.label,
+    execute: () => runChecks([item.module]),
+  }))
 }
 
 /**
  * 应用跨模块修正：标记受影响的 records 为 abnormal=true
- * 模拟真实业务中跨模块触发的异常标记动作
+ * 模拟真实业务中跨模块触发的异常标记动作。
+ *
+ * 口径保持不变：一条分析同时命中空白超限和温湿度异常等多个检查时，
+ * 本函数只按记录 id 去重翻转一次 abnormal —— 一次标记只让一条记录变成异常，
+ * 已为 abnormal 的记录不重复计数。每个检查理由的留痕由受理台账（cross-case）
+ * 按「记录 × 理由」单独登记，复核员可按具体理由找到真实标记依据。
  */
 export function applyCrossModuleMark(result: CrossFlowResult): { marked: number; byModule: Record<string, number> } {
   const all = allRows()

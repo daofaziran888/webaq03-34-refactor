@@ -7,6 +7,13 @@
 结果都持久化在浏览器 `localStorage` 里，刷新或重开浏览器都还在。dev server 已关掉自动打开页面，
 启动后按终端打印的地址手工打开。
 
+跨模块数据流的检查与复核另存一笔受理台账（`localStorage` 键
+`lab-analysis-desk:cross-cases`，见 `frontend/src/data/cross-store.ts` 与
+`frontend/src/domain/cross-case.ts`）：单项检查与全部检查共用同一份检查注册表
+（`domain/cross-module.ts` 的 `CHECK_REGISTRY`），标记按「目标记录 × 检查理由」受理，
+同原因重复提交不重复产生待办；理由在后续核对中失效时保留历史但不再要求签收。
+检查面板与结果复核页读取同一笔受理，支持单条办结、留存待签与合并办结。
+
 ## 目录结构
 
 ```text
